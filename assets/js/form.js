@@ -442,6 +442,43 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
+    // Auto-populate Delivery Location from Pickup Location unless manually edited
+    const pickupInput = document.getElementById('req-pickup-location');
+    const deliveryInput = document.getElementById('req-delivery-location');
+    let isDeliveryManuallyEdited = false;
+    let isSyncingDelivery = false;
+
+    function syncDeliveryFromPickup() {
+      if (!pickupInput || !deliveryInput) return;
+      if (!isDeliveryManuallyEdited || deliveryInput.value.trim() === '') {
+        isSyncingDelivery = true;
+        deliveryInput.value = pickupInput.value;
+        isDeliveryManuallyEdited = false;
+        isSyncingDelivery = false;
+
+        if (deliveryInput.classList.contains('invalid')) {
+          validateVehicleField(deliveryInput);
+        }
+      }
+    }
+
+    if (pickupInput && deliveryInput) {
+      pickupInput.addEventListener('input', syncDeliveryFromPickup);
+      pickupInput.addEventListener('change', syncDeliveryFromPickup);
+
+      const handleDeliveryManualEdit = () => {
+        if (isSyncingDelivery) return;
+        isDeliveryManuallyEdited = deliveryInput.value.trim() !== '';
+      };
+
+      deliveryInput.addEventListener('input', handleDeliveryManualEdit);
+      deliveryInput.addEventListener('change', handleDeliveryManualEdit);
+
+      vehicleForm.addEventListener('reset', () => {
+        isDeliveryManuallyEdited = false;
+      });
+    }
+
     // Form submission
     vehicleForm.addEventListener('submit', async (e) => {
       e.preventDefault();
