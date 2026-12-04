@@ -340,20 +340,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Helper: Generate UUID v4 session token for Google Places Autocomplete
-  function createPlacesSessionToken() {
-    if (window.google && window.google.maps && window.google.maps.places && window.google.maps.places.AutocompleteSessionToken) {
-      return new window.google.maps.places.AutocompleteSessionToken();
-    }
-    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
-      return window.crypto.randomUUID();
-    }
-    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
-      const r = (Math.random() * 16) | 0;
-      const v = c === 'x' ? r : (r & 0x3) | 0x8;
-      return v.toString(16);
-    });
-  }
+  const PHOTON_API_ENDPOINT = 'https://photon.komoot.io/api/';
+  const PHOTON_MIN_CHARS = 3;
+  const PHOTON_DEBOUNCE_MS = 500;
+  const PHOTON_TIMEOUT_MS = 8000;
 
   function escapeLocationHtml(str) {
     return String(str || '')
@@ -364,17 +354,65 @@ document.addEventListener('DOMContentLoaded', () => {
       .replace(/'/g, '&#39;');
   }
 
-  // Google Attribution Footer HTML (required for custom Places Autocomplete dropdowns)
-  const GOOGLE_ATTRIBUTION_HTML = `
-    <div class="location-google-attribution" aria-label="Powered by Google">
-      <span>powered by</span>
-      <span class="location-google-wordmark" aria-hidden="true">
-        <span style="color:#4285F4;">G</span><span style="color:#EA4335;">o</span><span style="color:#FBBC05;">o</span><span style="color:#4285F4;">g</span><span style="color:#34A853;">l</span><span style="color:#EA4335;">e</span>
-      </span>
+  // OpenStreetMap Attribution Footer HTML inside dropdown
+  const OSM_ATTRIBUTION_HTML = `
+    <div class="location-osm-attribution" aria-label="OpenStreetMap attribution">
+      <span>Search via Photon &bull; Data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors</span>
     </div>
   `;
 
-  // Independent Google Maps Places Autocomplete Controller (per field, separate session tokens)
+  function formatPhotonFeature(feature) {
+    if (!feature || !feature.properties || !feature.geometry || !Array.isArray(feature.geometry.coordinates)) {
+      return null;
+    }
+    const props = feature.properties;
+    if (props.countrycode && String(props.countrycode).toUpperCase() !== 'IN') {
+      return null;
+    }
+
+    const lon = Number(feature.geometry.coordinates[0]);
+    const lat = Number(feature.geometry.coordinates[1]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      return null;
+    }
+
+    const name = (props.name || '').trim();
+    const streetLine = [props.housenumber, props.street].filter(Boolean).join(' ').trim();
+    const area = (props.locality || props.district || props.suburb || '').trim();
+    const city = (props.city || props.town || props.village || props.county || '').trim();
+    const state = (props.state || '').trim();
+    const postcode = (props.postcode || '').trim();
+
+    const mainText = name || streetLine || area || city || state;
+    if (!mainText) return null;
+
+    const secondaryParts = [];
+    const seen = new Set([mainText.toLowerCase()]);
+
+    [streetLine, area, city, state, postcode].forEach(part => {
+      if (!part) return;
+      const norm = part.toLowerCase();
+      if (!seen.has(norm)) {
+        seen.add(norm);
+        secondaryParts.push(part);
+      }
+    });
+
+    const secondaryText = secondaryParts.join(', ');
+    const formattedAddress = [mainText, ...secondaryParts].join(', ');
+    const osmId = (props.osm_type && props.osm_id) ? `osm:${props.osm_type}:${props.osm_id}` : '';
+
+    return {
+      placeId: osmId,
+      mainText,
+      secondaryText,
+      formattedAddress,
+      latitude: lat,
+      longitude: lon
+    };
+  }
+
+  // Independent Photon Autocomplete Controller (per field, 3+ chars, 500ms debounce, India filter)
   function createLocationAutocomplete(config) {
     const input = document.getElementById(config.inputId);
     const dropdown = document.getElementById(config.dropdownId);
@@ -389,16 +427,28 @@ document.addEventListener('DOMContentLoaded', () => {
       return {
         isConfirmed: () => false,
         getConfirmed: () => null,
+        close: () => {},
         reset: () => {}
       };
     }
 
-    let sessionToken = createPlacesSessionToken();
     let suggestions = [];
     let activeIndex = -1; // Never auto-select or pre-highlight the first suggestion
     let confirmedLocation = null;
     let debounceTimer = null;
+    let activeController = null;
     let fetchSeq = 0;
+
+    function abortPendingSearch() {
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = null;
+      }
+      if (activeController) {
+        activeController.abort();
+        activeController = null;
+      }
+    }
 
     function updateHint(text, stateClass) {
       if (!statusEl) return;
@@ -418,7 +468,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (keepHintText) {
         updateHint(keepHintText, input.value.trim() ? 'unconfirmed' : '');
       } else if (input.value.trim()) {
-        updateHint('Select one of the Google Maps suggestions below to confirm this location.', 'unconfirmed');
+        updateHint('Select a location from the OpenStreetMap suggestions to confirm.', 'unconfirmed');
       } else {
         updateHint(config.defaultHint, '');
       }
@@ -452,7 +502,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function renderDropdownState(message, isError) {
       dropdown.innerHTML = `
         <div class="location-dropdown-state${isError ? ' error' : ''}">${escapeLocationHtml(message)}</div>
-        ${GOOGLE_ATTRIBUTION_HTML}
+        ${OSM_ATTRIBUTION_HTML}
       `;
       dropdown.classList.add('open');
       input.setAttribute('aria-expanded', 'true');
@@ -463,7 +513,7 @@ document.addEventListener('DOMContentLoaded', () => {
       activeIndex = -1; // Explicitly keep unselected until user interacts
 
       if (!list.length) {
-        renderDropdownState('No matching locations found in India. Try refining your search.', false);
+        renderDropdownState('No matching locations found in India. Try adding area, city, or postcode.', false);
         return;
       }
 
@@ -480,7 +530,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <circle cx="12" cy="10" r="3"></circle>
           </svg>
           <div class="location-suggestion-text">
-            <div class="location-suggestion-main">${escapeLocationHtml(item.mainText || item.description)}</div>
+            <div class="location-suggestion-main">${escapeLocationHtml(item.mainText)}</div>
             ${item.secondaryText ? `<div class="location-suggestion-secondary">${escapeLocationHtml(item.secondaryText)}</div>` : ''}
           </div>
         </li>
@@ -488,7 +538,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       dropdown.innerHTML = `
         <ul class="location-suggestions-list">${itemsHtml}</ul>
-        ${GOOGLE_ATTRIBUTION_HTML}
+        ${OSM_ATTRIBUTION_HTML}
       `;
       dropdown.classList.add('open');
       input.setAttribute('aria-expanded', 'true');
@@ -507,143 +557,108 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    async function fetchSuggestionsFromServerOrSdk(query) {
-      // Browser Maps JS SDK path (if explicitly loaded with a browser-restricted key)
-      if (window.google && window.google.maps && window.google.maps.places && window.google.maps.places.AutocompleteService) {
-        const service = new window.google.maps.places.AutocompleteService();
-        return new Promise((resolve, reject) => {
-          service.getPlacePredictions(
-            {
-              input: query,
-              sessionToken,
-              componentRestrictions: { country: 'in' }
-            },
-            (predictions, status) => {
-              const okStatus = window.google.maps.places.PlacesServiceStatus.OK;
-              const zeroStatus = window.google.maps.places.PlacesServiceStatus.ZERO_RESULTS;
-              if (status === zeroStatus) return resolve([]);
-              if (status !== okStatus) return reject(new Error(`Places SDK error: ${status}`));
-              resolve((predictions || []).map(p => ({
-                placeId: p.place_id,
-                mainText: (p.structured_formatting && p.structured_formatting.main_text) || p.description,
-                secondaryText: (p.structured_formatting && p.structured_formatting.secondary_text) || '',
-                description: p.description
-              })));
-            }
-          );
-        });
+    async function fetchPhotonSuggestions(query, controller) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        throw new Error('You appear to be offline. Check your connection and try again.');
       }
 
-      // Server-side Vercel Places API (New) proxy (keeps API key off the browser)
-      const res = await fetch('/api/places-autocomplete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({
-          input: query,
-          sessionToken: typeof sessionToken === 'string' ? sessionToken : ''
-        })
+      const params = new URLSearchParams({
+        q: query,
+        countrycode: 'IN',
+        lang: 'en',
+        limit: '6'
       });
 
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const err = new Error(data.message || 'Unable to load Google Maps location suggestions.');
-        err.code = data.error;
-        throw err;
-      }
-      return Array.isArray(data.suggestions) ? data.suggestions : [];
-    }
-
-    async function fetchDetailsFromServerOrSdk(placeId) {
-      if (window.google && window.google.maps && window.google.maps.places && window.google.maps.places.PlacesService) {
-        const container = document.createElement('div');
-        const service = new window.google.maps.places.PlacesService(container);
-        return new Promise((resolve, reject) => {
-          service.getDetails(
-            {
-              placeId,
-              sessionToken,
-              fields: ['formatted_address', 'geometry.location', 'place_id', 'name']
-            },
-            (place, status) => {
-              if (status !== window.google.maps.places.PlacesServiceStatus.OK || !place || !place.geometry || !place.geometry.location) {
-                return reject(new Error(`Place details error: ${status}`));
-              }
-              resolve({
-                placeId: place.place_id,
-                formattedAddress: place.formatted_address || place.name,
-                latitude: place.geometry.location.lat(),
-                longitude: place.geometry.location.lng()
-              });
-            }
-          );
-        });
-      }
-
-      const params = new URLSearchParams({ placeId });
-      if (typeof sessionToken === 'string' && sessionToken) {
-        params.set('sessionToken', sessionToken);
-      }
-
-      const res = await fetch(`/api/place-details?${params.toString()}`, {
-        method: 'GET',
-        headers: { 'Accept': 'application/json' }
-      });
-
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.placeId || !data.formattedAddress || typeof data.latitude !== 'number' || typeof data.longitude !== 'number') {
-        throw new Error(data.message || 'Unable to confirm selected place details.');
-      }
-      return data;
-    }
-
-    async function confirmSuggestion(suggestion) {
-      const seq = ++fetchSeq;
-      renderDropdownState('Confirming selected location...', false);
+      let timedOut = false;
+      const timeoutId = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, PHOTON_TIMEOUT_MS);
 
       try {
-        const details = await fetchDetailsFromServerOrSdk(suggestion.placeId);
-        if (seq !== fetchSeq) return;
+        const res = await fetch(`${PHOTON_API_ENDPOINT}?${params.toString()}`, {
+          method: 'GET',
+          headers: { 'Accept': 'application/json' },
+          signal: controller.signal
+        });
 
-        confirmedLocation = {
-          address: details.formattedAddress,
-          latitude: details.latitude,
-          longitude: details.longitude,
-          placeId: details.placeId
-        };
+        if (res.status === 429) {
+          throw new Error('Location search is temporarily busy. Please wait a moment and try again.');
+        }
 
-        input.value = details.formattedAddress;
-        if (addressInput) addressInput.value = details.formattedAddress;
-        if (latInput) latInput.value = String(details.latitude);
-        if (lngInput) lngInput.value = String(details.longitude);
-        if (placeIdInput) placeIdInput.value = details.placeId;
+        if (!res.ok) {
+          throw new Error('Unable to load location suggestions right now. Please try again.');
+        }
 
-        input.classList.add('confirmed');
-        clearFieldError(input);
-        updateHint(`✓ Confirmed location (${details.latitude.toFixed(4)}, ${details.longitude.toFixed(4)})`, 'confirmed');
+        const data = await res.json().catch(() => null);
+        if (!data || !Array.isArray(data.features)) {
+          return [];
+        }
 
-        closeDropdown();
-
-        // Rotate session token after place selection completes this billing session
-        sessionToken = createPlacesSessionToken();
+        const deduped = [];
+        const seenKeys = new Set();
+        for (const feature of data.features) {
+          const parsed = formatPhotonFeature(feature);
+          if (!parsed) continue;
+          const key = `${parsed.formattedAddress.toLowerCase()}|${parsed.latitude.toFixed(4)}|${parsed.longitude.toFixed(4)}`;
+          if (!seenKeys.has(key)) {
+            seenKeys.add(key);
+            deduped.push(parsed);
+          }
+        }
+        return deduped;
       } catch (err) {
-        if (seq !== fetchSeq) return;
-        clearConfirmedMetadata('Could not verify location details. Please select a suggestion again.');
-        renderDropdownState(err.message || 'Failed to retrieve location details.', true);
+        if (err && err.name === 'AbortError') {
+          if (timedOut) {
+            throw new Error('Location search timed out. Please try again.');
+          }
+          throw err;
+        }
+        if (err && err.message) {
+          throw err;
+        }
+        throw new Error('Network error while searching locations. Please check your connection.');
+      } finally {
+        clearTimeout(timeoutId);
       }
+    }
+
+    function confirmSuggestion(item) {
+      abortPendingSearch();
+      fetchSeq++;
+
+      confirmedLocation = {
+        address: item.formattedAddress,
+        latitude: item.latitude,
+        longitude: item.longitude,
+        placeId: item.placeId || ''
+      };
+
+      input.value = item.formattedAddress;
+      if (addressInput) addressInput.value = item.formattedAddress;
+      if (latInput) latInput.value = String(item.latitude);
+      if (lngInput) lngInput.value = String(item.longitude);
+      if (placeIdInput) placeIdInput.value = item.placeId || '';
+
+      input.classList.add('confirmed');
+      clearFieldError(input);
+      updateHint(`✓ Confirmed location (${item.latitude.toFixed(4)}, ${item.longitude.toFixed(4)})`, 'confirmed');
+
+      closeDropdown();
     }
 
     input.addEventListener('input', () => {
       const currentVal = input.value;
 
-      // Always clear Place ID & coordinates if user manually edits away from confirmed address
+      // Always clear coordinates & metadata if user manually edits away from confirmed address
       if (!confirmedLocation || currentVal !== confirmedLocation.address) {
         clearConfirmedMetadata();
       }
 
-      if (debounceTimer) clearTimeout(debounceTimer);
+      abortPendingSearch();
       const query = currentVal.trim();
 
-      if (query.length < 2) {
+      if (query.length < PHOTON_MIN_CHARS) {
         fetchSeq++;
         closeDropdown();
         return;
@@ -651,16 +666,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
       debounceTimer = setTimeout(async () => {
         const seq = ++fetchSeq;
-        renderDropdownState('Searching Google Maps in India...', false);
+        const controller = new AbortController();
+        activeController = controller;
+        renderDropdownState('Searching locations in India...', false);
+
         try {
-          const list = await fetchSuggestionsFromServerOrSdk(query);
+          const list = await fetchPhotonSuggestions(query, controller);
           if (seq !== fetchSeq) return;
+          if (activeController === controller) activeController = null;
           renderSuggestions(list);
         } catch (err) {
+          if (err && err.name === 'AbortError' && seq !== fetchSeq) return;
           if (seq !== fetchSeq) return;
+          if (activeController === controller) activeController = null;
           renderDropdownState(err.message || 'Location search is currently unavailable.', true);
         }
-      }, 250);
+      }, PHOTON_DEBOUNCE_MS);
     });
 
     input.addEventListener('keydown', (e) => {
@@ -701,7 +722,6 @@ document.addEventListener('DOMContentLoaded', () => {
     return {
       isConfirmed: () => Boolean(
         confirmedLocation &&
-        confirmedLocation.placeId &&
         confirmedLocation.address &&
         input.value.trim() === confirmedLocation.address &&
         Number.isFinite(confirmedLocation.latitude) &&
@@ -710,13 +730,12 @@ document.addEventListener('DOMContentLoaded', () => {
       getConfirmed: () => (confirmedLocation ? { ...confirmedLocation } : null),
       close: closeDropdown,
       reset: () => {
-        if (debounceTimer) clearTimeout(debounceTimer);
+        abortPendingSearch();
         fetchSeq++;
         input.value = '';
         clearConfirmedMetadata(config.defaultHint);
         updateHint(config.defaultHint, '');
         closeDropdown();
-        sessionToken = createPlacesSessionToken();
       }
     };
   }
@@ -734,7 +753,7 @@ document.addEventListener('DOMContentLoaded', () => {
       dateInput.min = new Date().toISOString().split('T')[0];
     }
 
-    // Independent Google Maps Places Autocomplete instances (separate session tokens)
+    // Independent OpenStreetMap Photon Autocomplete instances
     const pickupAutocomplete = createLocationAutocomplete({
       prefix: 'pickup',
       inputId: 'req-pickup-location',
@@ -745,7 +764,7 @@ document.addEventListener('DOMContentLoaded', () => {
       latInputId: 'req-pickup-latitude',
       lngInputId: 'req-pickup-longitude',
       placeIdInputId: 'req-pickup-place-id',
-      defaultHint: 'Search and select a location from Google Maps suggestions.'
+      defaultHint: 'Type 3+ characters and select a pickup location from the suggestions.'
     });
 
     const deliveryAutocomplete = createLocationAutocomplete({
@@ -758,7 +777,7 @@ document.addEventListener('DOMContentLoaded', () => {
       latInputId: 'req-delivery-latitude',
       lngInputId: 'req-delivery-longitude',
       placeIdInputId: 'req-delivery-place-id',
-      defaultHint: 'Search and select a destination from Google Maps suggestions.'
+      defaultHint: 'Type 3+ characters and select a delivery location from the suggestions.'
     });
 
     // Vehicle Type Chips synchronization
@@ -826,7 +845,7 @@ document.addEventListener('DOMContentLoaded', () => {
             errorMsg = 'Pickup location is required. Search and select a location from suggestions.';
           } else if (!pickupAutocomplete.isConfirmed()) {
             isValid = false;
-            errorMsg = 'Please select a valid pickup location from the Google Maps suggestions dropdown.';
+            errorMsg = 'Please select a valid pickup location from the OpenStreetMap suggestions dropdown.';
           }
           break;
 
@@ -836,7 +855,7 @@ document.addEventListener('DOMContentLoaded', () => {
             errorMsg = 'Delivery location is required. Search and select a destination from suggestions.';
           } else if (!deliveryAutocomplete.isConfirmed()) {
             isValid = false;
-            errorMsg = 'Please select a valid delivery location from the Google Maps suggestions dropdown.';
+            errorMsg = 'Please select a valid delivery location from the OpenStreetMap suggestions dropdown.';
           }
           break;
 
@@ -974,11 +993,11 @@ document.addEventListener('DOMContentLoaded', () => {
         pickup_address: pickupConfirmed.address,
         pickup_latitude: pickupConfirmed.latitude,
         pickup_longitude: pickupConfirmed.longitude,
-        pickup_place_id: pickupConfirmed.placeId,
+        pickup_place_id: pickupConfirmed.placeId || null,
         delivery_address: deliveryConfirmed.address,
         delivery_latitude: deliveryConfirmed.latitude,
         delivery_longitude: deliveryConfirmed.longitude,
-        delivery_place_id: deliveryConfirmed.placeId,
+        delivery_place_id: deliveryConfirmed.placeId || null,
         vehicle_type: vehicleType,
         transport_date: transportDate,
         goods_type: goodsType || null,
@@ -996,10 +1015,10 @@ document.addEventListener('DOMContentLoaded', () => {
         'Company Name': companyName || 'Not specified',
         'Pickup Location': pickupConfirmed.address,
         'Pickup Coordinates': `${pickupConfirmed.latitude}, ${pickupConfirmed.longitude}`,
-        'Pickup Place ID': pickupConfirmed.placeId,
+        'Pickup OSM ID': pickupConfirmed.placeId || 'N/A',
         'Delivery Location': deliveryConfirmed.address,
         'Delivery Coordinates': `${deliveryConfirmed.latitude}, ${deliveryConfirmed.longitude}`,
-        'Delivery Place ID': deliveryConfirmed.placeId,
+        'Delivery OSM ID': deliveryConfirmed.placeId || 'N/A',
         'Vehicle Type': vehicleType,
         'Transportation Date': transportDate,
         'Goods Type': goodsType || 'Not specified',

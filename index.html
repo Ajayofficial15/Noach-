@@ -938,7 +938,7 @@
                   <input type="text" id="req-company-name" class="form-input" placeholder="e.g. Acme Warehouse Logistics Pvt Ltd">
                 </div>
 
-                <!-- Row 3: Pickup & Delivery Locations (Independent Google Places Autocomplete) -->
+                <!-- Row 3: Pickup & Delivery Locations (Independent OpenStreetMap Photon Autocomplete) -->
                 <div class="form-grid-2">
                   <div class="form-group">
                     <label for="req-pickup-location" class="form-label">
@@ -949,7 +949,7 @@
                         type="text"
                         id="req-pickup-location"
                         class="form-input location-autocomplete-input"
-                        placeholder="Search area, street, landmark or address in India"
+                        placeholder="Type at least 3 characters (area, city, street or PIN)"
                         autocomplete="off"
                         role="combobox"
                         aria-autocomplete="list"
@@ -964,7 +964,7 @@
                     <input type="hidden" id="req-pickup-longitude" name="pickup_longitude">
                     <input type="hidden" id="req-pickup-place-id" name="pickup_place_id">
                     <div id="pickup-location-status" class="location-status-hint" aria-live="polite">
-                      Search and select a location from Google Maps suggestions.
+                      Type 3+ characters and select a pickup location from the suggestions.
                     </div>
                     <div class="form-error-msg"></div>
                   </div>
@@ -978,7 +978,7 @@
                         type="text"
                         id="req-delivery-location"
                         class="form-input location-autocomplete-input"
-                        placeholder="Search destination city, area, street or address"
+                        placeholder="Type at least 3 characters (destination city, area or PIN)"
                         autocomplete="off"
                         role="combobox"
                         aria-autocomplete="list"
@@ -993,10 +993,13 @@
                     <input type="hidden" id="req-delivery-longitude" name="delivery_longitude">
                     <input type="hidden" id="req-delivery-place-id" name="delivery_place_id">
                     <div id="delivery-location-status" class="location-status-hint" aria-live="polite">
-                      Search and select a destination from Google Maps suggestions.
+                      Type 3+ characters and select a delivery location from the suggestions.
                     </div>
                     <div class="form-error-msg"></div>
                   </div>
+                </div>
+                <div class="location-osm-credit">
+                  Address search powered by <a href="https://photon.komoot.io/" target="_blank" rel="noopener noreferrer">Photon</a> • Map data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>
                 </div>
 
                 <!-- Row 4: Vehicle Type & Transportation Date -->
