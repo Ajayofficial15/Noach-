@@ -4,3 +4,7 @@
 Thumbs.db
 *.tmp
 *.log
+.env
+.env.local
+.env.*.local
+chrome-temp/

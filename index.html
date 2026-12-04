@@ -938,13 +938,34 @@
                   <input type="text" id="req-company-name" class="form-input" placeholder="e.g. Acme Warehouse Logistics Pvt Ltd">
                 </div>
 
-                <!-- Row 3: Pickup & Delivery Locations -->
+                <!-- Row 3: Pickup & Delivery Locations (Independent Google Places Autocomplete) -->
                 <div class="form-grid-2">
                   <div class="form-group">
                     <label for="req-pickup-location" class="form-label">
                       <span>Pickup Location <span class="req">*</span></span>
                     </label>
-                    <input type="text" id="req-pickup-location" class="form-input" placeholder="City, Area, Warehouse dock or Address" required>
+                    <div class="location-autocomplete-wrapper" id="pickup-autocomplete-wrapper">
+                      <input
+                        type="text"
+                        id="req-pickup-location"
+                        class="form-input location-autocomplete-input"
+                        placeholder="Search area, street, landmark or address in India"
+                        autocomplete="off"
+                        role="combobox"
+                        aria-autocomplete="list"
+                        aria-expanded="false"
+                        aria-controls="pickup-autocomplete-dropdown"
+                        required
+                      >
+                      <div id="pickup-autocomplete-dropdown" class="location-autocomplete-dropdown" role="listbox" aria-label="Pickup location suggestions"></div>
+                    </div>
+                    <input type="hidden" id="req-pickup-address" name="pickup_address">
+                    <input type="hidden" id="req-pickup-latitude" name="pickup_latitude">
+                    <input type="hidden" id="req-pickup-longitude" name="pickup_longitude">
+                    <input type="hidden" id="req-pickup-place-id" name="pickup_place_id">
+                    <div id="pickup-location-status" class="location-status-hint" aria-live="polite">
+                      Search and select a location from Google Maps suggestions.
+                    </div>
                     <div class="form-error-msg"></div>
                   </div>
 
@@ -952,7 +973,28 @@
                     <label for="req-delivery-location" class="form-label">
                       <span>Delivery Location <span class="req">*</span></span>
                     </label>
-                    <input type="text" id="req-delivery-location" class="form-input" placeholder="Destination City, Facility or Address" required>
+                    <div class="location-autocomplete-wrapper" id="delivery-autocomplete-wrapper">
+                      <input
+                        type="text"
+                        id="req-delivery-location"
+                        class="form-input location-autocomplete-input"
+                        placeholder="Search destination city, area, street or address"
+                        autocomplete="off"
+                        role="combobox"
+                        aria-autocomplete="list"
+                        aria-expanded="false"
+                        aria-controls="delivery-autocomplete-dropdown"
+                        required
+                      >
+                      <div id="delivery-autocomplete-dropdown" class="location-autocomplete-dropdown" role="listbox" aria-label="Delivery location suggestions"></div>
+                    </div>
+                    <input type="hidden" id="req-delivery-address" name="delivery_address">
+                    <input type="hidden" id="req-delivery-latitude" name="delivery_latitude">
+                    <input type="hidden" id="req-delivery-longitude" name="delivery_longitude">
+                    <input type="hidden" id="req-delivery-place-id" name="delivery_place_id">
+                    <div id="delivery-location-status" class="location-status-hint" aria-live="polite">
+                      Search and select a destination from Google Maps suggestions.
+                    </div>
                     <div class="form-error-msg"></div>
                   </div>
                 </div>

@@ -36,6 +36,14 @@ CREATE TABLE IF NOT EXISTS vehicle_requests (
   -- Route Details
   pickup_location TEXT NOT NULL,
   delivery_location TEXT NOT NULL,
+  pickup_address TEXT,
+  pickup_latitude DOUBLE PRECISION,
+  pickup_longitude DOUBLE PRECISION,
+  pickup_place_id TEXT,
+  delivery_address TEXT,
+  delivery_latitude DOUBLE PRECISION,
+  delivery_longitude DOUBLE PRECISION,
+  delivery_place_id TEXT,
   
   -- Vehicle & Scheduling
   vehicle_type vehicle_type_enum NOT NULL,

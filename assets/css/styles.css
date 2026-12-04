@@ -1105,6 +1105,135 @@ button, input, select, textarea {
   display: block;
 }
 
+/* Google Maps Places Autocomplete Dropdown & Status */
+.location-autocomplete-wrapper {
+  position: relative;
+  width: 100%;
+}
+.location-autocomplete-input.confirmed {
+  border-color: #15803D;
+  background-color: #F0FDF4;
+}
+.location-autocomplete-dropdown {
+  display: none;
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  width: 100%;
+  max-width: 100%;
+  background: var(--noach-white);
+  border: 1px solid var(--noach-border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 14px 32px rgba(35, 22, 18, 0.16);
+  z-index: 45;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.location-autocomplete-dropdown.open {
+  display: block;
+}
+.location-suggestions-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  max-height: 272px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.location-suggestion-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 14px;
+  cursor: pointer;
+  border-bottom: 1px solid rgba(228, 215, 204, 0.45);
+  transition: background-color 0.15s ease;
+  text-align: left;
+}
+.location-suggestion-item:last-child {
+  border-bottom: none;
+}
+.location-suggestion-item:hover,
+.location-suggestion-item.active {
+  background-color: var(--noach-cream-light);
+}
+.location-suggestion-pin {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  color: var(--noach-chestnut);
+}
+.location-suggestion-text {
+  min-width: 0;
+  flex: 1;
+}
+.location-suggestion-main {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--noach-espresso);
+  line-height: 1.35;
+  word-break: break-word;
+}
+.location-suggestion-secondary {
+  font-size: 0.8rem;
+  color: var(--noach-text-muted);
+  line-height: 1.35;
+  margin-top: 2px;
+  word-break: break-word;
+}
+.location-dropdown-state {
+  padding: 12px 14px;
+  font-size: 0.85rem;
+  color: var(--noach-text-muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.location-dropdown-state.error {
+  color: #B91C1C;
+  background: #FEF2F2;
+}
+.location-google-attribution {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  padding: 7px 12px;
+  background: #FAFAFA;
+  border-top: 1px solid var(--noach-border);
+  font-size: 0.72rem;
+  color: #5F6368;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+.location-google-wordmark {
+  display: inline;
+  font-family: 'Plus Jakarta Sans', Arial, sans-serif;
+  font-weight: 700;
+  font-size: 0.78rem;
+  letter-spacing: -0.02em;
+}
+.location-status-hint {
+  font-size: 0.78rem;
+  color: var(--noach-text-muted);
+  line-height: 1.4;
+  margin-top: 2px;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  word-break: break-word;
+}
+.location-status-hint.confirmed {
+  color: #15803D;
+  font-weight: 600;
+}
+.location-status-hint.unconfirmed {
+  color: #9A3412;
+  font-weight: 500;
+}
+
 /* Vehicle Selector Visual Cards */
 .vehicle-selector-grid {
   display: grid;
